@@ -1,7 +1,7 @@
 annotated-types==0.7.0
-anyio==4.9.0
+anyio==4.14.2
 build==1.2.2.post1
-certifi==2025.1.31
+certifi==2026.10.18
 cffi==2.0.0
 charset-normalizer==3.4.1
 click==8.1.8
@@ -67,7 +67,6 @@ ecdsa==0.19.2
 filelock==3.20.3
 httpx==0.28.1
 pyasn1==0.6.3
-python-jose==3.5.0
 python-keycloak==4.7.3
 referencing==0.36.2
 rpds-py==0.30.0

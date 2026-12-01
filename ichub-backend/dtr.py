@@ -81,7 +81,8 @@ try:
         connector_controlplane_hostname=ConfigManager.get_config("provider.connector.controlplane.hostname"),
         connector_controlplane_catalog_path=ConfigManager.get_config("provider.connector.controlplane.protocolPath"),
         connector_dataplane_hostname=ConfigManager.get_config("provider.connector.dataplane.hostname"),
-        connector_dataplane_public_path=ConfigManager.get_config("provider.connector.dataplane.publicPath")
+        connector_dataplane_public_path=ConfigManager.get_config("provider.connector.dataplane.publicPath"),
+        require_https=ConfigManager.get_config("provider.connector.require_https", default=True) is not False
     )
 
     dtr_manager = DtrManager(

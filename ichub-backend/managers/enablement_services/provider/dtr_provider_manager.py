@@ -60,6 +60,7 @@ class DtrProviderManager:
         connector_controlplane_catalog_path: str,
         connector_dataplane_hostname: str,
         connector_dataplane_public_path: str,
+        require_https: bool = True,
     ):
         self.dtr_url = dtr_url
         self.dtr_lookup_url = dtr_lookup_url
@@ -72,6 +73,8 @@ class DtrProviderManager:
         self.connector_controlplane_catalog_path = connector_controlplane_catalog_path
         self.connector_dataplane_hostname = connector_dataplane_hostname
         self.connector_dataplane_public_path = connector_dataplane_public_path
+        # https only, unless a local test stack switches it off (provider.connector.require_https: false)
+        self.allowed_schemes = ("https",) if require_https else ("https", "http")
         
     @staticmethod
     def get_dtr_url(base_dtr_url: str = '', uri: str = '', api_path: str = '') -> str:
@@ -207,7 +210,7 @@ class DtrProviderManager:
         # Get existing BPN key values for comparison
         existing_key_values = {k.value for k in sa_id.external_subject_id.keys}
         # Normalize supplementalSemanticIds if empty
-        if len(sa_id.supplemental_semantic_ids) == 0:
+        if not sa_id.supplemental_semantic_ids:
             sa_id.supplemental_semantic_ids = None
         # Add new BPN keys that are not already present
         for bpn in bpn_keys:
@@ -251,6 +254,11 @@ class DtrProviderManager:
             exists = True
             logger.info(f"Shell with ID {aas_id} already exists, the information will be updated.")
             specific_asset_ids = existing_shell.specific_asset_ids or []
+            # The registry returns supplementalSemanticIds as [] when there are none, but rejects [] when the
+            # descriptor is written back (minItems: 1): send none instead
+            for existing_id in specific_asset_ids:
+                if not existing_id.supplemental_semantic_ids:
+                    existing_id.supplemental_semantic_ids = None
             # Build a set of (name, value) pairs for quick lookup of existing asset IDs
             existing_keys = {(id.name, id.value) for id in specific_asset_ids}
         
@@ -421,7 +429,7 @@ class DtrProviderManager:
         href_url = f"{self.connector_dataplane_hostname}{self.connector_dataplane_public_path}/{submodel_id.urn}/submodel"
 
         parsed_href_url = parse.urlparse(href_url)
-        if not (parsed_href_url.scheme == "https" and parsed_href_url.netloc):
+        if not (parsed_href_url.scheme in self.allowed_schemes and parsed_href_url.netloc):
             raise InvalidError(f"Generated href URL is malformed: {href_url}")
 
         dsp_endpoint_url = (
@@ -429,7 +437,7 @@ class DtrProviderManager:
         )
         parsed_dsp_endpoint_url = parse.urlparse(dsp_endpoint_url)
         if not (
-            parsed_dsp_endpoint_url.scheme == "https" and parsed_dsp_endpoint_url.netloc
+            parsed_dsp_endpoint_url.scheme in self.allowed_schemes and parsed_dsp_endpoint_url.netloc
         ):
             raise InvalidError(
                 f"Generated DSP endpoint URL for subprotocolBody is malformed: {dsp_endpoint_url}"
