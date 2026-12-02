@@ -540,6 +540,9 @@ provider:
     dataplane:
       hostname: "https://<edc-provider-dataplane-hostname>"
       publicPath: "/api/public"
+    # -- The submodel href and the DSP endpoint written into the registry must be https.
+    # Set to false only for a local test stack that speaks plain http.
+    require_https: true
   digitalTwinRegistry:
     hostname: "https://<dtr-hostname>"
     apiPath: "/api/v3"
