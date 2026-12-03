@@ -41,6 +41,7 @@ from .adapters.industry_core import IndustryCoreAdapter
 from .audit import audit_logger
 from .auth import create_mcp_auth_provider
 from .confirmation import confirm_or_execute
+from .connector_info import build_connector_info
 from .formatters import (
     format_shell, format_shells, format_submodel_descriptors, format_submodel_fetch,
     format_created_part, format_created_serialized_part, format_shared_part,
@@ -84,7 +85,8 @@ mcp = FastMCP(
         "provision catalog parts and serialized parts, and exchange submodels.\n\n"
         "Read tools (list_known_partners, list_partner_twins, get_twin_details, "
         "list_twin_submodels, fetch_submodel, fetch_partner_dpp, "
-        "list_my_catalog_parts, fetch_dpp, get_session_summary) execute "
+        "list_my_catalog_parts, fetch_dpp, get_session_summary, "
+        "get_connector_info) execute "
         "immediately and return data.\n\n"
         "Write tools (create_catalog_part, update_catalog_part, "
         "create_serialized_part, share_catalog_part, register_business_partner, "
@@ -157,6 +159,38 @@ async def get_session_summary(ctx: Context) -> dict:
         "known_twin_ids": state.twin_ids,
         "known_catalog_part_ids": state.catalog_part_ids,
     }
+
+
+@mcp.tool(annotations=_READ_ONLY)
+async def get_connector_info(ctx: Context) -> dict:
+    """Tell which participant and which EDC connectors this IC-Hub stands for.
+
+    Use it first when several IC-Hub MCP servers are connected, to know which
+    company, dataspace and EDC version each one answers for.
+
+    Returns an object with:
+    - participant: {bpnl, name} — this IC-Hub's own BPNL and, if it is
+      registered as a business partner, its name.
+    - ichub_hostname (str): the configured IC-Hub hostname; mcp_path (str):
+      the path of this MCP endpoint.
+    - consumer_connector, provider_connector: for each, sdk_dialect
+      ('jupiter', 'saturn' or 'neptune'), edc (e.g. 'Tractus-X EDC 1.0'),
+      management_api ('v3' or 'v4'), dataspace_protocol, management_url
+      and dsp_url.
+    - summary (str): one line, e.g. 'Bob: Tractus-X EDC 1.0 (neptune)'.
+
+    Read from the configuration and the partner table only: no dataspace
+    calls, and no API keys or other secrets in the result.
+    """
+    async with audit_logger.record_call(ctx.session_id, "get_connector_info", {}, _user_sub()) as meta:
+        try:
+            partners = _adapter.list_known_partners()
+        except Exception:
+            # The partner table only adds the own name; the configuration alone still answers.
+            partners = None
+        info = build_connector_info(ConfigManager.get_config, partners, _mount_path)
+        meta["downstream_ids"] = [info["participant"]["bpnl"]] if info["participant"]["bpnl"] else []
+        return info
 
 
 @mcp.tool(annotations=_READ_ONLY)

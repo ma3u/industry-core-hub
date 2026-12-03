@@ -129,6 +129,16 @@ const TOOL_GROUPS: ToolGroup[] = [
         readOnly: true,
         dspOperation: 'In-memory session state (no dataspace call)',
       },
+      {
+        name: 'get_connector_info',
+        description: 'Tell which participant and which EDC connectors this IC-Hub stands for.',
+        whenToUse: 'Use first when several IC-Hub MCP servers are connected, to know which company, dataspace and EDC version each one answers for.',
+        parameters: [],
+        returns: '{ participant: { bpnl, name }, ichub_hostname, mcp_path, consumer_connector, provider_connector, summary }',
+        examplePrompt: 'Which company and which EDC version is this IC-Hub?',
+        readOnly: true,
+        dspOperation: 'Configuration read (no dataspace call, no secrets)',
+      },
     ],
   },
   {
@@ -366,6 +376,7 @@ const DSP_MAPPING = [
   { tool: 'fetch_dpp', operation: 'Local submodel server read', notes: 'No EDC — reads DPPs hosted by this IC-Hub.' },
   { tool: 'list_my_catalog_parts', operation: 'Local database read', notes: 'No dataspace call — reads the IC-Hub catalog registry.' },
   { tool: 'get_session_summary', operation: 'In-memory session state', notes: 'No calls — returns entities accumulated in this session.' },
+  { tool: 'get_connector_info', operation: 'Configuration read', notes: 'No calls — own BPNL, connectors and their EDC version (SDK dialect); no secrets.' },
   { tool: 'create_catalog_part', operation: 'Local database write', notes: 'Creates a catalog part entry with status draft. No dataspace call.' },
   { tool: 'update_catalog_part', operation: 'Local database write', notes: 'Updates catalog part metadata. No dataspace call.' },
   { tool: 'create_serialized_part', operation: 'Local database write', notes: 'Creates a serialized part instance. Auto-creates missing catalog parts and partner mappings.' },
@@ -647,8 +658,8 @@ const McpAddonPage: React.FC = () => {
               MCP Addon
             </Typography>
             <Typography variant="body1" sx={{ mb: 3, color: 'text.secondary', lineHeight: 1.7 }}>
-              Connect your AI assistant directly to Catena-X dataspace data. IC-Hub exposes 18
-              tools via the Model Context Protocol — nine read-only tools for discovery and data access,
+              Connect your AI assistant directly to Catena-X dataspace data. IC-Hub exposes 19
+              tools via the Model Context Protocol — ten read-only tools for discovery and data access,
               plus nine write tools for provisioning parts, creating digital twins, and sharing data with
               partners. Any MCP-capable client can interact with the dataspace without writing integration code.
             </Typography>

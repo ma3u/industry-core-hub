@@ -197,7 +197,7 @@ run this way in production** — a startup warning is logged.
 
 ## Tool reference
 
-18 tools are registered: 9 read-only and 9 write. Read tools execute
+19 tools are registered: 10 read-only and 9 write. Read tools execute
 immediately; write tools are gated by the
 [confirmation step](#write-tool-confirmation).
 
@@ -214,6 +214,7 @@ immediately; write tools are gated by the
 | `fetch_partner_dpp`     | Discover and fetch a partner twin's Digital Product Passport (`bpnl`, `twin_id`).                                     |
 | `fetch_dpp`             | Fetch DPP(s) hosted by this IC-Hub instance (optional `dpp_id`).                                                      |
 | `get_session_summary`   | Show what the current MCP session has learned (known BPNLs, twin IDs, catalog-part IDs).                              |
+| `get_connector_info`    | Which participant (own BPNL, name) and which connectors this IC-Hub uses: SDK dialect, EDC generation, Management API version, DSP URL. Config read, no secrets. |
 
 ### Write tools
 
