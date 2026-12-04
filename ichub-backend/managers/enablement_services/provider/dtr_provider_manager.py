@@ -38,12 +38,12 @@ from tractusx_sdk.industry.models.aas.v3 import (
     MultiLanguage,
     AssetKind,
 )
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 from uuid import UUID
 from urllib import parse
 
 from tools.aspect_id_tools import extract_aspect_id_name_from_urn_camelcase
-from tools.exceptions import ExternalAPIError, InvalidError
+from tools.exceptions import ExternalAPIError, InvalidError, NotFoundError
 from urllib.parse import urljoin
 
 import logging
@@ -380,6 +380,57 @@ class DtrProviderManager:
 
         return res
         
+    def remove_bpns_from_shell_descriptor(
+        self,
+        aas_id: UUID,
+        bpns_to_remove: List[str],
+        manufacturer_id: str,
+        asset_id_names_filter: Optional[List[str]] = None,
+    ) -> bool:
+        """
+        Withdraws the visibility of specific asset IDs from business partners: removes their BPNs from the
+        externalSubjectId of the shell's specific asset IDs (only of the names in asset_id_names_filter, if given)
+        and updates the shell in the DTR. The manufacturer's own BPN is never removed; a specific asset ID left
+        without any BPN (such as a customerPartId only that partner could see) stays visible to the manufacturer only.
+
+        Returns True when the shell was changed, False when no BPN to remove was found.
+        """
+        bpns = {bpn for bpn in bpns_to_remove if bpn and bpn != manufacturer_id}
+        existing_shell = self.aas_service.get_asset_administration_shell_descriptor_by_id(
+            aas_identifier=aas_id.urn, bpn=manufacturer_id
+        )
+        if not isinstance(existing_shell, ShellDescriptor):
+            raise NotFoundError(f"Shell with ID {aas_id.urn} not found in the DTR.")
+
+        modified = False
+        for sa_id in existing_shell.specific_asset_ids or []:
+            if asset_id_names_filter and sa_id.name not in asset_id_names_filter:
+                continue
+            reference = sa_id.external_subject_id
+            if not reference or not reference.keys:
+                continue
+            kept = [key for key in reference.keys if key.value not in bpns]
+            if len(kept) == len(reference.keys):
+                continue
+            modified = True
+            # a Reference needs at least one key: fall back to the owner
+            reference.keys = kept or [ReferenceKey(type=ReferenceKeyTypes.GLOBAL_REFERENCE, value=manufacturer_id)]
+            if not sa_id.supplemental_semantic_ids:
+                # the DTR returns [] but rejects it on write (minItems 1)
+                sa_id.supplemental_semantic_ids = None
+
+        if not modified:
+            logger.info(f"No BPN of {sorted(bpns)} found on shell {aas_id.urn}: nothing to unshare.")
+            return False
+
+        logger.info(f"Unsharing Asset Administration Shell [{aas_id.urn}] from {sorted(bpns)}")
+        res = self.aas_service.update_asset_administration_shell_descriptor(
+            shell_descriptor=existing_shell, aas_identifier=aas_id.urn, bpn=manufacturer_id
+        )
+        if isinstance(res, Result):
+            raise ExternalAPIError("Error updating shell descriptor: " + "\n" + res.to_json_string())
+        return True
+
     def create_submodel_descriptor(
         self,
         aas_id: UUID|str,

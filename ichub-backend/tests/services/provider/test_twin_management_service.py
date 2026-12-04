@@ -71,8 +71,10 @@ from models.services.provider.twin_management import (
     TwinAspectRead,
     TwinAspectRegistrationStatus,
     TwinsAspectRegistrationMode,
+    SerializedPartTwinUnshareCreate,
 )
 from models.services.provider.part_management import SerializedPartQuery
+from tools.exceptions import InvalidError as ToolsInvalidError, NotFoundError as ToolsNotFoundError
 
 # Mock the exceptions as real exception classes
 class NotFoundError(Exception):
@@ -489,7 +491,7 @@ class TestTwinManagementService:
         mock_data_exchange_agreement.id = 1
 
         mock_repo_manager.data_exchange_agreement_repository.get_by_business_partner_id.return_value = [mock_data_exchange_agreement]
-        mock_repo_manager.twin_exchange_repository.get_by_twin_id_data_exchange_agreement_id.return_value = Mock()
+        mock_repo_manager.twin_exchange_repository.get_by_twin_id_data_exchange_agreement_id.return_value = Mock(is_cancelled=False)
 
         # Act
         result = TwinManagementService._create_twin_exchange(mock_repo_manager, mock_twin, mock_business_partner)
@@ -517,6 +519,7 @@ class TestTwinManagementService:
         """Test filling shares in twin result."""
         # Arrange
         mock_twin_exchange = Mock()
+        mock_twin_exchange.is_cancelled = False
         mock_twin_exchange.data_exchange_agreement = Mock()
         mock_twin_exchange.data_exchange_agreement.name = "Test Agreement"
         mock_twin_exchange.data_exchange_agreement.business_partner = Mock()
@@ -1068,3 +1071,131 @@ class TestTwinManagementService:
         )
         mock_repo.commit.assert_called_once()
         mock_repo.refresh.assert_called_once_with(mock_new_aspect)
+
+
+def _exchange(bpnl: str, is_cancelled: bool = False) -> Mock:
+    exchange = Mock()
+    exchange.is_cancelled = is_cancelled
+    exchange.data_exchange_agreement.name = "Default"
+    exchange.data_exchange_agreement.business_partner.name = f"Partner {bpnl}"
+    exchange.data_exchange_agreement.business_partner.bpnl = bpnl
+    return exchange
+
+
+class TestTwinUnshare:
+    """Unsharing a serialized part twin (POST /twin-management/serialized-part-twin/unshare)."""
+
+    OWNER = "BPNL000000000001"
+    PARTNER = "BPNL000000000002"
+    OTHER = "BPNL000000000003"
+    AAS_ID = UUID("987fcdeb-51a2-43d8-9765-123456789abc")
+
+    def setup_method(self):
+        self.service = TwinManagementService()
+
+    def _input(self, bpnls=None, names=None):
+        return SerializedPartTwinUnshareCreate(
+            aasId=self.AAS_ID,
+            businessPartnerNumberToUnshare=bpnls if bpnls is not None else [self.PARTNER],
+            manufacturerId=self.OWNER,
+            assetIdNamesFilter=names,
+        )
+
+    def _repo(self, mock_repo_factory, twin):
+        repo = Mock()
+        mock_repo_factory.return_value.__enter__.return_value = repo
+        repo.twin_repository.find_by_aas_id.return_value = twin
+        return repo
+
+    def _twin(self, *exchanges):
+        twin = Mock()
+        twin.aas_id = self.AAS_ID
+        twin.twin_exchanges = list(exchanges)
+        return twin
+
+    @patch('services.provider.twin_management_service.dtr_provider_manager')
+    @patch('services.provider.twin_management_service.RepositoryManagerFactory.create')
+    def test_unshare_removes_the_partner_from_the_registry_and_cancels_its_exchange(self, mock_repo_factory, mock_dtr):
+        partner, other = _exchange(self.PARTNER), _exchange(self.OTHER)
+        repo = self._repo(mock_repo_factory, self._twin(partner, other))
+        mock_dtr.remove_bpns_from_shell_descriptor.return_value = True
+
+        with patch.object(TwinManagementService, '_get_manufacturer_id_from_twin', return_value=self.OWNER):
+            result = self.service.part_twin_unshare(self._input(names=["partInstanceId"]))
+
+        assert result is True
+        mock_dtr.remove_bpns_from_shell_descriptor.assert_called_once_with(
+            aas_id=self.AAS_ID, bpns_to_remove=[self.PARTNER], manufacturer_id=self.OWNER,
+            asset_id_names_filter=["partInstanceId"])
+        assert partner.is_cancelled is True
+        assert other.is_cancelled is False
+        repo.commit.assert_called_once()
+
+    @patch('services.provider.twin_management_service.dtr_provider_manager')
+    @patch('services.provider.twin_management_service.RepositoryManagerFactory.create')
+    def test_unshare_of_a_twin_not_shared_with_the_partner_changes_nothing(self, mock_repo_factory, mock_dtr):
+        repo = self._repo(mock_repo_factory, self._twin(_exchange(self.PARTNER, is_cancelled=True)))
+        mock_dtr.remove_bpns_from_shell_descriptor.return_value = False
+
+        with patch.object(TwinManagementService, '_get_manufacturer_id_from_twin', return_value=self.OWNER):
+            result = self.service.part_twin_unshare(self._input())
+
+        assert result is False
+        repo.commit.assert_not_called()
+
+    @patch('services.provider.twin_management_service.dtr_provider_manager')
+    @patch('services.provider.twin_management_service.RepositoryManagerFactory.create')
+    def test_unshare_keeps_the_shares_when_the_registry_fails(self, mock_repo_factory, mock_dtr):
+        partner = _exchange(self.PARTNER)
+        repo = self._repo(mock_repo_factory, self._twin(partner))
+        mock_dtr.remove_bpns_from_shell_descriptor.side_effect = RuntimeError("DTR down")
+
+        with patch.object(TwinManagementService, '_get_manufacturer_id_from_twin', return_value=self.OWNER):
+            with pytest.raises(RuntimeError):
+                self.service.part_twin_unshare(self._input())
+
+        assert partner.is_cancelled is False
+        repo.commit.assert_not_called()
+
+    @patch('services.provider.twin_management_service.dtr_provider_manager')
+    @patch('services.provider.twin_management_service.RepositoryManagerFactory.create')
+    def test_unshare_of_an_unknown_twin_is_not_found(self, mock_repo_factory, mock_dtr):
+        self._repo(mock_repo_factory, None)
+        with pytest.raises(ToolsNotFoundError):
+            self.service.part_twin_unshare(self._input())
+        mock_dtr.remove_bpns_from_shell_descriptor.assert_not_called()
+
+    @patch('services.provider.twin_management_service.dtr_provider_manager')
+    @patch('services.provider.twin_management_service.RepositoryManagerFactory.create')
+    def test_unshare_of_another_manufacturers_twin_is_not_found(self, mock_repo_factory, mock_dtr):
+        self._repo(mock_repo_factory, self._twin(_exchange(self.PARTNER)))
+        with patch.object(TwinManagementService, '_get_manufacturer_id_from_twin', return_value=self.OTHER):
+            with pytest.raises(ToolsNotFoundError):
+                self.service.part_twin_unshare(self._input())
+        mock_dtr.remove_bpns_from_shell_descriptor.assert_not_called()
+
+    def test_unshare_without_a_partner_is_invalid(self):
+        with pytest.raises(ToolsInvalidError):
+            self.service.part_twin_unshare(self._input(bpnls=[]))
+
+    def test_share_after_unshare_reactivates_the_exchange(self):
+        repo = Mock()
+        repo.data_exchange_agreement_repository.get_by_business_partner_id.return_value = [Mock(id=1)]
+        cancelled = Mock(is_cancelled=True)
+        repo.twin_exchange_repository.get_by_twin_id_data_exchange_agreement_id.return_value = cancelled
+
+        result = TwinManagementService._create_twin_exchange(repo, Mock(id=1), Mock(id=1, bpnl=self.PARTNER))
+
+        assert result is True
+        assert cancelled.is_cancelled is False
+        repo.twin_exchange_repository.create_new.assert_not_called()
+        repo.commit.assert_called_once()
+
+    def test_shares_leave_out_cancelled_exchanges(self):
+        twin = self._twin(_exchange(self.PARTNER, is_cancelled=True), _exchange(self.OTHER))
+        twin_result = TwinRead(globalId=UUID("123e4567-e89b-12d3-a456-426614174000"), dtrAasId=self.AAS_ID,
+                               createdDate=datetime.now(), modifiedDate=datetime.now())
+
+        TwinManagementService._fill_shares(twin, twin_result)
+
+        assert [share.business_partner.bpnl for share in twin_result.shares] == [self.OTHER]
