@@ -1,0 +1,129 @@
+#################################################################################
+# Copyright (c) 2026 Contributors to the Eclipse Foundation
+#
+# See the NOTICE file(s) distributed with this work for additional
+# information regarding copyright ownership.
+#
+# This program and the accompanying materials are made available under the
+# terms of the Apache License, Version 2.0 which is available at
+# https://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+#################################################################################
+
+
+kind: test
+syntax: v1-alpha
+
+namespace: industry-core-hub-e2e
+id: register-and-share
+
+metadata:
+  name: "A shared catalog part is found and read by the partner"
+  version: "v0.1.0"
+  description: >
+    Journey, positive and contract test, the hub as provider. The owner
+    registers a catalog part in the hub and shares it with the partner. As
+    the partner, the test negotiates access to the owner's registry and
+    finds exactly the twin the share named. One call to the hub is enough
+    for a partner to find the part in the dataspace.
+
+execution:
+  - id: part_id
+    uses: util/generate_uuid
+    name: Mint a manufacturer part id
+    returns:
+      value:
+        type: string
+
+  - id: register_part
+    uses: http/http_request
+    name: Register the catalog part in the hub
+    with:
+      url: "${{ env.hub_url }}/part-management/catalog-part"
+      method: POST
+      body:
+        manufacturerId: "${{ env.owner_bpnl }}"
+        manufacturerPartId: "e2e-${{ execution.part_id.value }}"
+        name: "E2E brake disc"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/schema
+        with: { input: body, schema: "${{ env.schemas.catalog_part }}" }
+      - uses: validate/field
+        with: { input: body, path: manufacturerPartId, operator: equals, value: "e2e-${{ execution.part_id.value }}" }
+      - uses: validate/field
+        with: { input: body, path: name, operator: equals, value: "E2E brake disc" }
+
+  - id: share_part
+    uses: http/http_request
+    name: Share the part with the partner
+    with:
+      url: "${{ env.hub_url }}/share/catalog-part"
+      method: POST
+      body:
+        manufacturerId: "${{ env.owner_bpnl }}"
+        manufacturerPartId: "e2e-${{ execution.part_id.value }}"
+        businessPartnerNumber: "${{ env.engine_bpnl }}"
+        customerPartId: "c-${{ execution.part_id.value }}"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+      body.twin.dtrAasId:
+        type: string
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/schema
+        with: { input: body, schema: "${{ env.schemas.shared_part }}" }
+      - uses: validate/field
+        with: { input: body, path: businessPartnerNumber, operator: equals, value: "${{ env.engine_bpnl }}" }
+      - uses: validate/field
+        with: { input: body, path: twin.dtrAasId, operator: not_null }
+
+  - id: registry_auth
+    uses: connector/discover/digital-twin-registry/auth
+    name: As the partner, negotiate access to the owner's registry
+    with:
+      counter_party_address: "${{ infrastructure.sut.connector.dsp_url }}"
+      counter_party_id: "${{ infrastructure.sut.connector.participant_id }}"
+      expected_policies: "${{ env.registry_policy }}"
+    returns:
+      dataplane_url:
+        type: string
+      edr_token:
+        type: string
+
+  - id: lookup_part
+    uses: digital-twin-registry/consumer/dataplane/lookup_shell
+    name: As the partner, look the part id up
+    with:
+      dataplane_url: "${{ execution.registry_auth.dataplane_url }}"
+      edr_token: "${{ execution.registry_auth.edr_token }}"
+      specific_asset_ids:
+        - name: manufacturerPartId
+          value: "e2e-${{ execution.part_id.value }}"
+      headers:
+        Edc-Bpn: "${{ env.engine_bpnl }}"
+    returns:
+      shell_ids:
+        type: array
+    validate:
+      - uses: validate/assert
+        with: { input: shell_ids, operator: length_equals, value: 1 }
+      - uses: validate/assert
+        with: { input: shell_ids, operator: contains, value: "urn:uuid:${{ execution.share_part.body.twin.dtrAasId }}" }

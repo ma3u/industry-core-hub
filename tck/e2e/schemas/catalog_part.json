@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:testlab:ichub-e2e:catalog_part",
+  "title": "CatalogPartDetailsReadWithStatus",
+  "description": "A catalog part as the hub answers it. From the Industry Core Hub's OpenAPI (CatalogPartDetailsReadWithStatus): every required field, with its type.",
+  "type": "object",
+  "required": [
+    "status",
+    "manufacturerId",
+    "manufacturerPartId",
+    "name"
+  ],
+  "properties": {
+    "status": {
+      "type": "integer"
+    },
+    "manufacturerId": {
+      "type": "string"
+    },
+    "manufacturerPartId": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "category": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "bpns": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "description": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "materials": {
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "width": {
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "height": {
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "length": {
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "weight": {
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "customerPartIds": {
+      "type": [
+        "null",
+        "object"
+      ]
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:testlab:ichub-e2e:twin",
+  "title": "TwinRead",
+  "description": "A twin as the hub answers its creation. From the Industry Core Hub's OpenAPI (TwinRead): every required field, with its type.",
+  "type": "object",
+  "required": [
+    "globalId",
+    "dtrAasId",
+    "createdDate",
+    "modifiedDate"
+  ],
+  "properties": {
+    "globalId": {
+      "type": "string"
+    },
+    "dtrAasId": {
+      "type": "string"
+    },
+    "createdDate": {
+      "type": "string"
+    },
+    "modifiedDate": {
+      "type": "string"
+    },
+    "shares": {
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  }
+}

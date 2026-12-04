@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:testlab:ichub-e2e:serialized_part",
+  "title": "SerializedPartRead",
+  "description": "A serialized part as the hub answers it. From the Industry Core Hub's OpenAPI (SerializedPartRead): every required field, with its type.",
+  "type": "object",
+  "required": [
+    "customerPartId",
+    "businessPartner",
+    "manufacturerId",
+    "manufacturerPartId",
+    "partInstanceId",
+    "name"
+  ],
+  "properties": {
+    "customerPartId": {
+      "type": "string"
+    },
+    "businessPartner": {
+      "type": "object"
+    },
+    "manufacturerId": {
+      "type": "string"
+    },
+    "manufacturerPartId": {
+      "type": "string"
+    },
+    "partInstanceId": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "category": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "bpns": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "van": {
+      "type": [
+        "null",
+        "string"
+      ]
+    }
+  }
+}

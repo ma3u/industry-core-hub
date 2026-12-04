@@ -1,0 +1,262 @@
+#################################################################################
+# Copyright (c) 2026 Contributors to the Eclipse Foundation
+#
+# See the NOTICE file(s) distributed with this work for additional
+# information regarding copyright ownership.
+#
+# This program and the accompanying materials are made available under the
+# terms of the Apache License, Version 2.0 which is available at
+# https://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+#################################################################################
+
+
+kind: test
+syntax: v1-alpha
+
+namespace: industry-core-hub-e2e
+id: serialized-part-share-and-unshare
+
+metadata:
+  name: "A shared serialized part is found by the partner, and is gone once unshared"
+  version: "v0.1.0"
+  description: >
+    Journey, positive and negative test, the hub as provider. The owner
+    registers a serialized part for the partner, creates its twin and shares
+    it: the partner finds exactly that twin in the owner's registry. After
+    unsharing, the partner finds nothing, while the twin still exists for
+    the owner.
+
+execution:
+  - id: part_id
+    uses: util/generate_uuid
+    name: Mint a manufacturer part id
+    returns:
+      value:
+        type: string
+
+  - id: instance_id
+    uses: util/generate_uuid
+    name: Mint a part instance id
+    returns:
+      value:
+        type: string
+
+  - id: create_part
+    uses: http/http_request
+    name: Register the catalog part
+    with:
+      url: "${{ env.hub_url }}/part-management/catalog-part"
+      method: POST
+      body:
+        manufacturerId: "${{ env.owner_bpnl }}"
+        manufacturerPartId: "ser-${{ execution.part_id.value }}"
+        name: "E2E serialized part"
+    returns:
+      status_code:
+        type: integer
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+
+  - id: map_part
+    uses: http/http_request
+    name: Map the catalog part to the partner
+    with:
+      url: "${{ env.hub_url }}/part-management/catalog-part/create-partner-mapping"
+      method: POST
+      body:
+        manufacturerId: "${{ env.owner_bpnl }}"
+        manufacturerPartId: "ser-${{ execution.part_id.value }}"
+        businessPartnerNumber: "${{ env.engine_bpnl }}"
+        customerPartId: "cust-${{ execution.part_id.value }}"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/field
+        with: { input: body, path: businessPartner.bpnl, operator: equals, value: "${{ env.engine_bpnl }}" }
+
+  - id: create_serialized_part
+    uses: http/http_request
+    name: Register the serialized part
+    with:
+      url: "${{ env.hub_url }}/part-management/serialized-part"
+      method: POST
+      body:
+        businessPartnerNumber: "${{ env.engine_bpnl }}"
+        manufacturerId: "${{ env.owner_bpnl }}"
+        manufacturerPartId: "ser-${{ execution.part_id.value }}"
+        partInstanceId: "inst-${{ execution.instance_id.value }}"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/schema
+        with: { input: body, schema: "${{ env.schemas.serialized_part }}" }
+      - uses: validate/field
+        with: { input: body, path: partInstanceId, operator: equals, value: "inst-${{ execution.instance_id.value }}" }
+      - uses: validate/field
+        with: { input: body, path: businessPartner.bpnl, operator: equals, value: "${{ env.engine_bpnl }}" }
+
+  - id: create_twin
+    uses: http/http_request
+    name: Create the twin of the serialized part
+    with:
+      url: "${{ env.hub_url }}/twin-management/serialized-part-twin"
+      method: POST
+      body:
+        manufacturerId: "${{ env.owner_bpnl }}"
+        manufacturerPartId: "ser-${{ execution.part_id.value }}"
+        partInstanceId: "inst-${{ execution.instance_id.value }}"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+      body.globalId:
+        type: string
+      body.dtrAasId:
+        type: string
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/schema
+        with: { input: body, schema: "${{ env.schemas.twin }}" }
+      - uses: validate/field
+        with: { input: body, path: globalId, operator: not_null }
+      - uses: validate/field
+        with: { input: body, path: dtrAasId, operator: not_null }
+
+  - id: share_twin
+    uses: http/http_request
+    name: Share the twin with the partner
+    with:
+      url: "${{ env.hub_url }}/twin-management/serialized-part-twin/share"
+      method: POST
+      body:
+        manufacturerId: "${{ env.owner_bpnl }}"
+        manufacturerPartId: "ser-${{ execution.part_id.value }}"
+        partInstanceId: "inst-${{ execution.instance_id.value }}"
+    returns:
+      status_code:
+        type: integer
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: one_of, value: [200, 201, 202, 204] }
+
+  - id: read_shared_twin
+    uses: http/http_request
+    name: Read the twin and its shares
+    with:
+      url: "${{ env.hub_url }}/twin-management/serialized-part-twin/${{ execution.create_twin.body.globalId }}"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/field
+        with: { input: body, path: shares.0.businessPartner.bpnl, operator: equals, value: "${{ env.engine_bpnl }}" }
+
+  - id: registry_auth
+    uses: connector/discover/digital-twin-registry/auth
+    name: As the partner, negotiate access to the owner's registry
+    with:
+      counter_party_address: "${{ infrastructure.sut.connector.dsp_url }}"
+      counter_party_id: "${{ infrastructure.sut.connector.participant_id }}"
+      expected_policies: "${{ env.registry_policy }}"
+    returns:
+      dataplane_url:
+        type: string
+      edr_token:
+        type: string
+
+  - id: lookup_shared
+    uses: digital-twin-registry/consumer/dataplane/lookup_shell
+    name: As the partner, look the part instance id up
+    with:
+      dataplane_url: "${{ execution.registry_auth.dataplane_url }}"
+      edr_token: "${{ execution.registry_auth.edr_token }}"
+      specific_asset_ids:
+        - name: partInstanceId
+          value: "inst-${{ execution.instance_id.value }}"
+      headers:
+        Edc-Bpn: "${{ env.engine_bpnl }}"
+    returns:
+      shell_ids:
+        type: array
+    validate:
+      - uses: validate/assert
+        with: { input: shell_ids, operator: length_equals, value: 1 }
+      - uses: validate/assert
+        with: { input: shell_ids, operator: contains, value: "urn:uuid:${{ execution.create_twin.body.dtrAasId }}" }
+
+  - id: unshare_twin
+    uses: http/http_request
+    name: Unshare the twin from the partner
+    with:
+      url: "${{ env.hub_url }}/twin-management/serialized-part-twin/unshare"
+      method: POST
+      body:
+        aasId: "${{ execution.create_twin.body.dtrAasId }}"
+        businessPartnerNumberToUnshare:
+          - "${{ env.engine_bpnl }}"
+        manufacturerId: "${{ env.owner_bpnl }}"
+    returns:
+      status_code:
+        type: integer
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: one_of, value: [200, 201, 202, 204] }
+
+  - id: lookup_unshared
+    uses: digital-twin-registry/consumer/dataplane/lookup_shell
+    name: As the partner, look the part instance id up again
+    with:
+      dataplane_url: "${{ execution.registry_auth.dataplane_url }}"
+      edr_token: "${{ execution.registry_auth.edr_token }}"
+      specific_asset_ids:
+        - name: partInstanceId
+          value: "inst-${{ execution.instance_id.value }}"
+      headers:
+        Edc-Bpn: "${{ env.engine_bpnl }}"
+    returns:
+      shell_ids:
+        type: array
+    validate:
+      - uses: validate/assert
+        with: { input: shell_ids, operator: length_equals, value: 0 }
+
+  - id: read_unshared_twin
+    uses: http/http_request
+    name: Read the twin again
+    with:
+      url: "${{ env.hub_url }}/twin-management/serialized-part-twin/${{ execution.create_twin.body.globalId }}"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/field
+        with: { input: body, path: shares.0.businessPartner.bpnl, operator: not_equals, value: "${{ env.engine_bpnl }}" }

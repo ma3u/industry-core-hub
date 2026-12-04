@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:testlab:ichub-e2e:business_partner",
+  "title": "BusinessPartnerRead",
+  "description": "A business partner as the hub answers it. From the Industry Core Hub's OpenAPI (BusinessPartnerRead): every required field, with its type.",
+  "type": "object",
+  "required": [
+    "name",
+    "bpnl"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "bpnl": {
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,170 @@
+#################################################################################
+# Copyright (c) 2026 Contributors to the Eclipse Foundation
+#
+# See the NOTICE file(s) distributed with this work for additional
+# information regarding copyright ownership.
+#
+# This program and the accompanying materials are made available under the
+# terms of the Apache License, Version 2.0 which is available at
+# https://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+#################################################################################
+
+
+# The E2E test project of the Industry Core Hub: what is tested, what a run
+# needs, and which tests belong to it. One file per test lives in tests/.
+# Spec: https://eclipse-tractusx.github.io/tutorial-resources/e2e-testing/specs/industry-core-hub/
+
+kind: tck
+syntax: v1-alpha
+
+id: industry-core-hub-e2e
+
+metadata:
+  name: "Industry Core Hub — E2E test"
+  version: "v0.1.0"
+  description: >
+    Proves the Industry Core Hub does its job in a running dataspace: a
+    catalog part or a serialized part shared through the hub is found by
+    the partner in the owner's Digital Twin Registry, through the owner's
+    connector; unsharing takes a serialized part back; the part, partner
+    and mapping APIs keep what they are given; and as a consumer the hub
+    finds a partner's twin and invents none.
+  authors:
+    - name: Eclipse Tractus-X contributors
+      company: Eclipse Tractus-X
+  copyright_holders:
+    - "2026 Contributors to the Eclipse Foundation"
+  license: Apache-2.0
+  standards:
+    - id: CX-0127
+      version: v2.2.0
+  tags:
+    - e2e
+    - industry-core-hub
+
+dataspace:
+  ecosystem: Catena-X
+  version: saturn
+
+# "sut" is the system under test: the hub with the owner's connector and
+# registry. "engine" is the partner side the tests run from.
+infrastructure:
+  engine:
+    connector:
+      required: true
+  sut:
+    connector:
+      required: true
+    dtr:
+      required: true
+
+env:
+  variables:
+    - id: hub_url
+      uses: variable/type/string
+      name: The hub's backend API
+      description: >
+        Base URL of the hub's backend API, with the path prefix of the
+        release under test and without a slash at the end, e.g.
+        https://ichub.example.org/v1.
+      with:
+        source: value
+        value: "https://ichub.example.org/v1"
+        scope: sut
+      returns:
+        value:
+          type: string
+
+    - id: owner_bpnl
+      uses: variable/type/string
+      name: BPN of the hub's owner
+      description: >
+        Business partner number the hub runs for: the manufacturer id of the
+        parts the tests register, e.g. BPNL000000000001.
+      with:
+        source: value
+        value: "BPNL000000000001"
+        scope: sut
+      returns:
+        value:
+          type: string
+
+    - id: engine_bpnl
+      uses: variable/type/string
+      name: BPN of the partner
+      description: >
+        Business partner number of the partner the tests run as, e.g.
+        BPNL000000000002. Parts are shared with this partner.
+      with:
+        source: value
+        value: "BPNL000000000002"
+        scope: engine
+      returns:
+        value:
+          type: string
+
+    - id: registry_policy
+      uses: config/connector/policy
+      name: What a partner may use the owner's registry for
+      with:
+        source: value
+        value:
+          policy_id: ichub-e2e-registry-policy
+          permissions:
+            - action: use
+              constraints:
+                - and:
+                    - left_operand: Membership
+                      operator: eq
+                      right_operand: active
+                    - left_operand: FrameworkAgreement
+                      operator: eq
+                      right_operand: "DataExchangeGovernance:1.0"
+                    - left_operand: UsagePurpose
+                      operator: isAnyOf
+                      right_operand:
+                        - "cx.core.digitalTwinRegistry:1"
+      returns:
+        value:
+          type: object
+          class: Policy
+
+  schemas:
+    - id: shell_descriptor
+      source: shell_descriptor.json
+    - id: catalog_part
+      source: catalog_part.json
+    - id: shared_part
+      source: shared_part.json
+    - id: business_partner
+      source: business_partner.json
+    - id: partner_catalog_part
+      source: partner_catalog_part.json
+    - id: serialized_part
+      source: serialized_part.json
+    - id: twin
+      source: twin.json
+    - id: error_detail
+      source: error_detail.json
+
+tests:
+  - id: register_and_share.yaml
+    name: A shared catalog part is found and read by the partner
+  - id: unknown_part_is_not_found.yaml
+    name: A part never registered is not found
+  - id: catalog_part_round_trip.yaml
+    name: A catalog part is created, read, changed and deleted through the hub's API
+  - id: partner_and_mapping.yaml
+    name: A business partner is registered and gets its own number for a catalog part
+  - id: serialized_part_share_and_unshare.yaml
+    name: A shared serialized part is found by the partner, and is gone once unshared
+  - id: hub_misses_unshared_twin.yaml
+    name: The hub finds nothing when the partner offers no matching twin

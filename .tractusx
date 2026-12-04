@@ -26,3 +26,7 @@ repositories:
     url: "https://github.com/eclipse-tractusx/industry-core-hub"
 openApiSpec:
   - "https://raw.githubusercontent.com/eclipse-tractusx/industry-core-hub/refs/heads/main/docs/api/openAPI.yaml"
+e2eTests:
+  - name: "Industry Core Hub E2E test"
+    path: "tck/e2e"
+    workflow: ".github/workflows/e2e-test.yml"
