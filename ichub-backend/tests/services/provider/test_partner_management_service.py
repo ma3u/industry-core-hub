@@ -23,7 +23,10 @@
 import pytest
 from unittest.mock import Mock, patch
 
+from sqlalchemy.exc import IntegrityError
+
 from services.provider.partner_management_service import PartnerManagementService
+from tools.exceptions import AlreadyExistsError
 from models.services.provider.partner_management import (
     BusinessPartnerCreate,
     BusinessPartnerRead,
@@ -44,6 +47,7 @@ class TestPartnerManagementService:
         """Create mock repository manager."""
         repo = Mock()
         repo.business_partner_repository = Mock()
+        repo.business_partner_repository.get_by_bpnl.return_value = None  # not registered yet
         repo.data_exchange_agreement_repository = Mock()
         repo.commit = Mock()
         repo.refresh = Mock()
@@ -100,6 +104,32 @@ class TestPartnerManagementService:
         create_call_args = mock_repo.business_partner_repository.create.call_args[0][0]
         assert create_call_args.name == "Test Partner Company"
         assert create_call_args.bpnl == "BPNL123456789012"
+
+    @patch('services.provider.partner_management_service.RepositoryManagerFactory.create')
+    def test_create_business_partner_twice_is_a_conflict(self, mock_repo_factory, mock_repo, sample_business_partner_create, sample_business_partner_db):
+        """A BPNL registered already is answered with 409, not with the database's unique violation (500)."""
+        mock_repo_factory.return_value.__enter__.return_value = mock_repo
+        mock_repo.business_partner_repository.get_by_bpnl.return_value = sample_business_partner_db
+
+        with pytest.raises(AlreadyExistsError) as error:
+            self.service.create_business_partner(sample_business_partner_create)
+
+        assert error.value.status_code == 409
+        mock_repo.business_partner_repository.create.assert_not_called()
+        mock_repo.data_exchange_agreement_repository.create.assert_not_called()
+
+    @patch('services.provider.partner_management_service.RepositoryManagerFactory.create')
+    def test_create_business_partner_registered_concurrently_is_a_conflict(self, mock_repo_factory, mock_repo, sample_business_partner_create, sample_business_partner_db):
+        """A registration that loses the race against another one is a 409 too, and its transaction is rolled back."""
+        mock_repo_factory.return_value.__enter__.return_value = mock_repo
+        mock_repo.business_partner_repository.create.return_value = sample_business_partner_db
+        mock_repo.commit.side_effect = IntegrityError("INSERT", {}, Exception("ix_business_partner_bpnl"))
+
+        with pytest.raises(AlreadyExistsError):
+            self.service.create_business_partner(sample_business_partner_create)
+
+        mock_repo.rollback.assert_called_once()
+        mock_repo.data_exchange_agreement_repository.create.assert_not_called()
 
     @patch('services.provider.partner_management_service.RepositoryManagerFactory.create')
     def test_create_business_partner_creates_default_agreement(self, mock_repo_factory, mock_repo, sample_business_partner_create, sample_business_partner_db):
