@@ -59,5 +59,15 @@ execution:
     validate:
       - uses: validate/assert
         with: { input: status_code, operator: one_of, value: [200, 404] }
-      - uses: validate/field
-        with: { input: body, path: shell_descriptors, operator: length_equals, value: 0 }
+      # the hub names the list shellDescriptors, or shell_descriptors when it found no registry at all
+      - uses: validate/schema
+        with:
+          input: body
+          schema:
+            type: object
+            anyOf:
+              - required: [shellDescriptors]
+              - required: [shell_descriptors]
+            properties:
+              shellDescriptors: { type: array, maxItems: 0 }
+              shell_descriptors: { type: array, maxItems: 0 }
