@@ -50,6 +50,7 @@ from models.services.provider.twin_management import (
     SerializedPartTwinCreate,
     SerializedPartTwinRead,
     SerializedPartTwinShareCreate,
+    SerializedPartTwinUnshareCreate,
     SerializedPartTwinDetailsRead,
     TwinRead,
     TwinAspectCreate,
@@ -60,7 +61,7 @@ from models.services.provider.twin_management import (
     TwinDetailsReadBase,
 )
 from models.metadata_database.provider.models import CatalogPart, EnablementServiceStack, Twin, BusinessPartner, TwinAspect, TwinAspectRegistration
-from tools.exceptions import NotFoundError, NotAvailableError
+from tools.exceptions import InvalidError, NotFoundError, NotAvailableError
 from utils.pcf_utils import get_pcf_submodel_overrides
 
 from managers.config.log_manager import LoggingManager
@@ -543,6 +544,45 @@ class TwinManagementService:
 
         return result
 
+    def part_twin_unshare(self, unshare_input: SerializedPartTwinUnshareCreate) -> bool:
+        """
+        Unshares a twin from business partners: their BPNs are removed from the twin's specific asset IDs in the
+        DTR, so they no longer find it by those IDs, and their twin exchanges are marked cancelled.
+
+        Returns True when something changed, False when the twin was not shared with them (already unshared).
+        """
+        bpnls = [bpnl for bpnl in unshare_input.business_partner_number_to_unshare if bpnl]
+        if not bpnls:
+            raise InvalidError("businessPartnerNumberToUnshare names no business partner.")
+
+        with RepositoryManagerFactory.create() as repo:
+            db_twin = repo.twin_repository.find_by_aas_id(unshare_input.aas_id)
+            if not db_twin:
+                raise NotFoundError(f"Twin with AAS ID {unshare_input.aas_id} not found.")
+            if self._get_manufacturer_id_from_twin(db_twin) != unshare_input.manufacturer_id:
+                raise NotFoundError(
+                    f"Twin with AAS ID {unshare_input.aas_id} does not belong to manufacturer '{unshare_input.manufacturer_id}'.")
+
+            # Step 1: the registry first, so a failing DTR leaves the shares as they were
+            removed = dtr_provider_manager.remove_bpns_from_shell_descriptor(
+                aas_id=db_twin.aas_id,
+                bpns_to_remove=bpnls,
+                manufacturer_id=unshare_input.manufacturer_id,
+                asset_id_names_filter=unshare_input.asset_id_names_filter,
+            )
+
+            # Step 2: cancel the twin exchanges with these partners (kept for the record, hidden from "shares")
+            cancelled = False
+            for db_twin_exchange in db_twin.twin_exchanges:
+                if (not db_twin_exchange.is_cancelled
+                        and db_twin_exchange.data_exchange_agreement.business_partner.bpnl in bpnls):
+                    db_twin_exchange.is_cancelled = True
+                    cancelled = True
+            if cancelled:
+                repo.commit()
+
+        return removed or cancelled
+
     def create_twin_aspect(self, twin_aspect_create: TwinAspectCreate) -> TwinAspectRead:
         """
         Create a new twin aspect for a give twin.
@@ -901,6 +941,7 @@ class TwinManagementService:
                     bpnl=db_twin_exchange.data_exchange_agreement.business_partner.bpnl
                 )
             ) for db_twin_exchange in db_twin.twin_exchanges
+            if not db_twin_exchange.is_cancelled
         ]
 
     @staticmethod   
@@ -983,6 +1024,11 @@ class TwinManagementService:
                     twin_id=db_twin.id,
                     data_exchange_agreement_id=db_data_exchange_agreement.id
                 )
+                repo.commit()
+                return True
+            elif db_twin_exchange.is_cancelled:
+                # shared again after an unshare
+                db_twin_exchange.is_cancelled = False
                 repo.commit()
                 return True
             else:
