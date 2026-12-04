@@ -1,0 +1,139 @@
+#################################################################################
+# Copyright (c) 2026 Contributors to the Eclipse Foundation
+#
+# See the NOTICE file(s) distributed with this work for additional
+# information regarding copyright ownership.
+#
+# This program and the accompanying materials are made available under the
+# terms of the Apache License, Version 2.0 which is available at
+# https://www.apache.org/licenses/LICENSE-2.0.
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+# WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+# License for the specific language governing permissions and limitations
+# under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+#################################################################################
+
+
+kind: test
+syntax: v1-alpha
+
+namespace: industry-core-hub-e2e
+id: partner-and-mapping
+
+metadata:
+  name: "A business partner is registered and gets its own number for a catalog part"
+  version: "v0.1.0"
+  description: >
+    Contract and positive test. The hub knows the partner and maps the
+    owner's catalog part to the partner's own part id. Registering a
+    partner the hub already knows is answered with 409.
+
+execution:
+  - id: register_partner
+    uses: http/http_request
+    name: Register the partner
+    with:
+      url: "${{ env.hub_url }}/partner-management/business-partner"
+      method: POST
+      body:
+        name: "E2E partner"
+        bpnl: "${{ env.engine_bpnl }}"
+    returns:
+      status_code:
+        type: integer
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: one_of, value: [200, 409] }
+
+  - id: read_partner
+    uses: http/http_request
+    name: Read the partner
+    with:
+      url: "${{ env.hub_url }}/partner-management/business-partner/${{ env.engine_bpnl }}"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/schema
+        with: { input: body, schema: "${{ env.schemas.business_partner }}" }
+      - uses: validate/field
+        with: { input: body, path: bpnl, operator: equals, value: "${{ env.engine_bpnl }}" }
+
+  - id: part_id
+    uses: util/generate_uuid
+    name: Mint a manufacturer part id
+    returns:
+      value:
+        type: string
+
+  - id: create_part
+    uses: http/http_request
+    name: Create the catalog part
+    with:
+      url: "${{ env.hub_url }}/part-management/catalog-part"
+      method: POST
+      body:
+        manufacturerId: "${{ env.owner_bpnl }}"
+        manufacturerPartId: "map-${{ execution.part_id.value }}"
+        name: "E2E mapped part"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/field
+        with: { input: body, path: manufacturerPartId, operator: equals, value: "map-${{ execution.part_id.value }}" }
+
+  - id: map_part
+    uses: http/http_request
+    name: Map the part to the partner's own part id
+    with:
+      url: "${{ env.hub_url }}/part-management/catalog-part/create-partner-mapping"
+      method: POST
+      body:
+        manufacturerId: "${{ env.owner_bpnl }}"
+        manufacturerPartId: "map-${{ execution.part_id.value }}"
+        businessPartnerNumber: "${{ env.engine_bpnl }}"
+        customerPartId: "cust-${{ execution.part_id.value }}"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/schema
+        with: { input: body, schema: "${{ env.schemas.partner_catalog_part }}" }
+      - uses: validate/field
+        with: { input: body, path: businessPartner.bpnl, operator: equals, value: "${{ env.engine_bpnl }}" }
+      - uses: validate/field
+        with: { input: body, path: customerPartId, operator: equals, value: "cust-${{ execution.part_id.value }}" }
+
+  - id: read_part
+    uses: http/http_request
+    name: Read the catalog part with its mapping
+    with:
+      url: "${{ env.hub_url }}/part-management/catalog-part/${{ env.owner_bpnl }}/map-${{ execution.part_id.value }}"
+    returns:
+      status_code:
+        type: integer
+      body:
+        type: object
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      # customerPartIds maps each customer part id to exactly one partner
+      - uses: validate/field
+        with: { input: body, path: "customerPartIds.cust-${{ execution.part_id.value }}.bpnl", operator: equals, value: "${{ env.engine_bpnl }}" }

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:testlab:ichub-e2e:shared_part",
+  "title": "SharedPartBase",
+  "description": "The answer to sharing a catalog part with a partner. From the Industry Core Hub's OpenAPI (SharedPartBase): every required field, with its type.",
+  "type": "object",
+  "required": [
+    "businessPartnerNumber",
+    "sharedAt"
+  ],
+  "properties": {
+    "businessPartnerNumber": {
+      "type": "string"
+    },
+    "customerPartIds": {
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "sharedAt": {
+      "type": "string"
+    },
+    "twin": {
+      "type": [
+        "null",
+        "object"
+      ]
+    }
+  }
+}

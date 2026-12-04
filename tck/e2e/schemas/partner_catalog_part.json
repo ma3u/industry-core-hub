@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:testlab:ichub-e2e:partner_catalog_part",
+  "title": "PartnerCatalogPartRead",
+  "description": "The mapping of a catalog part to a partner's own part id. From the Industry Core Hub's OpenAPI (PartnerCatalogPartRead): every required field, with its type.",
+  "type": "object",
+  "required": [
+    "customerPartId",
+    "manufacturerId",
+    "manufacturerPartId",
+    "name",
+    "businessPartner"
+  ],
+  "properties": {
+    "customerPartId": {
+      "type": "string"
+    },
+    "manufacturerId": {
+      "type": "string"
+    },
+    "manufacturerPartId": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "category": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "bpns": {
+      "type": [
+        "null",
+        "string"
+      ]
+    },
+    "businessPartner": {
+      "type": "object"
+    }
+  }
+}

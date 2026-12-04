@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:testlab:ichub-e2e:error_detail",
+  "title": "ErrorDetail",
+  "description": "The hub's error answer. From the Industry Core Hub's OpenAPI (ErrorDetail): every required field, with its type.",
+  "type": "object",
+  "required": [
+    "status",
+    "message"
+  ],
+  "properties": {
+    "status": {
+      "type": "integer"
+    },
+    "message": {
+      "type": "string"
+    },
+    "details": {
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  }
+}
